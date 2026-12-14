@@ -1,32 +1,16 @@
 import { NextResponse } from "next/server";
 import { getConflictPreviewFeed } from "@/lib/polymarket-conflict-preview";
+import { fetchPriceHistory, type PricePoint } from "@/lib/polymarket-price-history";
 
 export const dynamic = "force-dynamic";
-const CLOB_HISTORY_URL = "https://clob.polymarket.com/prices-history";
-type HistoryPoint = { t: number; p: number };
+const MAX_POINTS = 96;
 
-function normalizeHistory(value: unknown): HistoryPoint[] {
-  if (!value || typeof value !== "object" || !Array.isArray((value as { history?: unknown }).history)) return [];
-  const unique = new Map<number, HistoryPoint>();
-  for (const candidate of (value as { history: unknown[] }).history) {
-    if (!candidate || typeof candidate !== "object") continue;
-    const t = Number((candidate as { t?: unknown }).t);
-    const p = Number((candidate as { p?: unknown }).p);
-    if (Number.isFinite(t) && Number.isFinite(p) && t > 0 && p >= 0 && p <= 1) unique.set(t, { t, p });
-  }
-  const points = [...unique.values()].sort((left, right) => left.t - right.t);
-  if (points.length <= 96) return points;
-  return Array.from({ length: 96 }, (_, index) => points[Math.round(index * (points.length - 1) / 95)]).filter((point): point is HistoryPoint => Boolean(point));
-}
-
-async function fetchHistory(token: string): Promise<HistoryPoint[]> {
+/** The market's whole life in daily points, thinned to 96; empty when unavailable. */
+async function fetchHistory(token: string): Promise<PricePoint[]> {
   try {
-    const url = new URL(CLOB_HISTORY_URL);
-    url.searchParams.set("market", token);
-    url.searchParams.set("interval", "max");
-    url.searchParams.set("fidelity", "1440");
-    const response = await fetch(url, { next: { revalidate: 900 }, headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4_000) });
-    return response.ok ? normalizeHistory(await response.json()) : [];
+    const points = await fetchPriceHistory(token, { interval: "max" }, 86_400, { next: { revalidate: 900 }, signal: AbortSignal.timeout(4_000) });
+    if (points.length <= MAX_POINTS) return points;
+    return Array.from({ length: MAX_POINTS }, (_, index) => points[Math.round(index * (points.length - 1) / (MAX_POINTS - 1))]!);
   } catch {
     return [];
   }

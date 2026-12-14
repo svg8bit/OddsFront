@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { Page } from "@playwright/test";
-import type { HotDeskMarket, PricePoint } from "./markets.ts";
+import type { PricePoint } from "../../polymarket-price-history.ts";
+import type { HotDeskMarket } from "./markets.ts";
 import { captureMapShot, mapCardHtml, MAP_SCALE, MAP_VIEWPORT, type MapFocus, type MarketPlaque } from "./map-card.ts";
 import { categoryLabel, escapeHtml, formatChange, formatPercent, type HotDeskCopy, type HotDeskLocale } from "./post.ts";
 
