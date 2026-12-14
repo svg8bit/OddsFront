@@ -1,8 +1,9 @@
 // Live Polymarket markets for hot-desk stories, read from the public Gamma
-// and CLOB APIs. Only liquid binary Yes/No markets can carry bet buttons.
+// and Data APIs. Only liquid binary Yes/No markets can carry bet buttons.
+
+import { fetchPriceHistory, type PricePoint } from "../../polymarket-price-history.ts";
 
 const GAMMA = "https://gamma-api.polymarket.com";
-const CLOB = "https://clob.polymarket.com";
 
 export type GammaMarket = {
   id?: unknown; question?: unknown; slug?: unknown; conditionId?: unknown; outcomes?: unknown; outcomePrices?: unknown; clobTokenIds?: unknown;
@@ -216,14 +217,7 @@ export async function refreshMarket(id: string, policy: MarketPolicy = DEFAULT_M
   return raw ? normalizeMarket(raw, null, policy, now) : null;
 }
 
-export type PricePoint = { t: number; p: number };
-
 /** Seven days of hourly Yes prices for the card chart; empty when unavailable. */
 export async function priceHistory(tokenId: string): Promise<PricePoint[]> {
-  try {
-    const response = await fetch(`${CLOB}/prices-history?market=${encodeURIComponent(tokenId)}&interval=1w&fidelity=60`, { signal: AbortSignal.timeout(12_000) });
-    if (!response.ok) { await response.body?.cancel(); return []; }
-    const json = await response.json() as { history?: { t?: unknown; p?: unknown }[] };
-    return (json.history ?? []).map(point => ({ t: Number(point.t), p: Number(point.p) })).filter(point => Number.isFinite(point.t) && Number.isFinite(point.p) && point.p >= 0 && point.p <= 1);
-  } catch { return []; }
+  return fetchPriceHistory(tokenId, { interval: "1w" }, 3_600, { signal: AbortSignal.timeout(12_000) }).catch(() => []);
 }

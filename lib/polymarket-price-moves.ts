@@ -1,23 +1,20 @@
 import { unstable_cache } from "next/cache";
 import type { ConflictPreviewFeed } from "@/features/global-conflict-map/preview/types";
+import { fetchPriceHistory, type PricePoint } from "@/lib/polymarket-price-history";
 import { priceMoveMarketEligible, recentPriceMove, PRICE_MOVE_WINDOW_MS } from "@/lib/conflict-price-moves";
 
 const BATCH_LIMIT = 20;
 const MAX_MARKETS = 200;
 const REQUEST_TIMEOUT_MS = 2_000;
 
-async function fetchPriceHistories(tokens: string[]): Promise<Record<string, unknown>> {
+/** Minute prices of a batch of tokens (the Data API reads one token per request); a failed token is left out. */
+async function fetchPriceHistories(tokens: string[]): Promise<Record<string, PricePoint[]>> {
   const now = Date.now();
-  // https://docs.polymarket.com/api-reference/markets/get-batch-prices-history
-  const response = await fetch("https://clob.polymarket.com/batch-prices-history", {
-    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ markets: tokens, start_ts: Math.floor((now - 2 * PRICE_MOVE_WINDOW_MS - 180_000) / 1_000), end_ts: Math.floor(now / 1_000), fidelity: 1 }),
-    cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`Price history returned ${response.status}`);
-  const payload: unknown = await response.json();
-  if (!payload || typeof payload !== "object" || !("history" in payload) || !payload.history || typeof payload.history !== "object" || Array.isArray(payload.history)) throw new Error("Invalid price history response");
-  return payload.history as Record<string, unknown>;
+  const window = { start: Math.floor((now - 2 * PRICE_MOVE_WINDOW_MS - 180_000) / 1_000), end: Math.floor(now / 1_000) };
+  const results = await Promise.allSettled(tokens.map(async token => [token, await fetchPriceHistory(token, window, 60, { cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })] as const));
+  const histories = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+  if (!histories.length) throw (results[0] as PromiseRejectedResult).reason;
+  return Object.fromEntries(histories);
 }
 
 const getHistories = unstable_cache(fetchPriceHistories, ["oddsfront-recent-price-history-v1"], { revalidate: 60 });
